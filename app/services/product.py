@@ -29,7 +29,7 @@ def get_all_categories(db: Session) -> list[CategoryResponse]:
     """Return all active categories. Result is cached."""
     key = "categories:all"
     cached = cache_get(key)
-    if cached:
+    if cached is not None:
         return cached
 
     categories = db.query(Category).filter(Category.is_active == True).all()  # noqa: E712
@@ -42,10 +42,12 @@ def get_category_by_id(category_id: int, db: Session) -> CategoryResponse:
     """Fetch a single category. Result is cached per ID."""
     key = f"categories:{category_id}"
     cached = cache_get(key)
-    if cached:
+    if cached is not None:
         return cached
 
-    category = db.query(Category).filter(Category.id == category_id).first()
+    category = db.query(Category).filter(
+        Category.id == category_id, Category.is_active == True  # noqa: E712
+    ).first()
     if not category:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -81,7 +83,14 @@ def update_category(
     if not category:
         raise HTTPException(status_code=404, detail="Category not found.")
 
-    for field, value in payload.model_dump(exclude_none=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    if updates.get("name") and updates["name"] != category.name:
+        if db.query(Category).filter(Category.name == updates["name"]).first():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Category '{updates['name']}' already exists.",
+            )
+    for field, value in updates.items():
         setattr(category, field, value)
 
     db.commit()
@@ -104,6 +113,8 @@ def delete_category(category_id: int, db: Session) -> dict:
 
     cache_delete(f"categories:{category_id}")
     cache_delete("categories:all")
+    # Products in this category now render without it / filtered out
+    cache_delete_pattern("products:list:*")
     logger.info("Category deleted (soft): id={}", category_id)
     return {"detail": f"Category id={category_id} deleted successfully."}
 
@@ -127,7 +138,7 @@ def get_all_products(
     """
     key = f"products:list:p{page}:ps{page_size}:s{search}:cat{category_id}:min{min_price}:max{max_price}"
     cached = cache_get(key)
-    if cached:
+    if cached is not None:
         return cached
 
     query = (
@@ -172,7 +183,7 @@ def get_product_by_id(product_id: int, db: Session) -> ProductResponse:
     """Fetch a single product. Result cached per ID."""
     key = f"products:{product_id}"
     cached = cache_get(key)
-    if cached:
+    if cached is not None:
         return cached
 
     product = (
@@ -201,7 +212,13 @@ def create_product(payload: ProductCreate, db: Session) -> ProductResponse:
     product = Product(**payload.model_dump())
     db.add(product)
     db.commit()
-    db.refresh(product)
+    # Reload with the category relationship so the response embeds it
+    product = (
+        db.query(Product)
+        .options(joinedload(Product.category))
+        .filter(Product.id == product.id)
+        .first()
+    )
 
     # Invalidate all product list caches
     cache_delete_pattern("products:list:*")
@@ -224,11 +241,17 @@ def update_product(
         if not cat:
             raise HTTPException(status_code=404, detail="Category not found.")
 
-    for field, value in payload.model_dump(exclude_none=True).items():
+    # exclude_unset (not exclude_none) so category_id can be cleared to null
+    for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(product, field, value)
 
     db.commit()
-    db.refresh(product)
+    product = (
+        db.query(Product)
+        .options(joinedload(Product.category))
+        .filter(Product.id == product.id)
+        .first()
+    )
 
     cache_delete(f"products:{product_id}")
     cache_delete_pattern("products:list:*")

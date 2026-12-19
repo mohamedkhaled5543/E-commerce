@@ -82,7 +82,14 @@ def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
 
-    update_data = payload.model_dump(exclude_none=True)
+    update_data = payload.model_dump(exclude_unset=True)
+
+    if update_data.get("email") and update_data["email"] != user.email:
+        if db.query(User).filter(User.email == update_data["email"]).first():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists.",
+            )
 
     # Non-admins cannot change is_active
     if current_user.role != UserRole.ADMIN:

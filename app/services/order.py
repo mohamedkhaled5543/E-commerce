@@ -93,6 +93,43 @@ def place_order(payload: OrderCreate, current_user: User, db: Session) -> OrderR
       4. Compute and store the total_amount.
       5. Clear the user's Redis cart on success.
     """
+    # Aggregate duplicate product lines first, otherwise two lines for the
+    # same product could each pass the stock check and oversell together.
+    quantities: dict[int, int] = {}
+    for line in payload.items:
+        quantities[line.product_id] = quantities.get(line.product_id, 0) + line.quantity
+
+    # Phase 1: validate and lock every product BEFORE writing anything, so a
+    # validation failure never needs a rollback that could undo other work
+    # sharing this session.
+    products: dict[int, Product] = {}
+    for product_id, quantity in quantities.items():
+        # with_for_update() prevents simultaneous over-selling
+        product = (
+            db.query(Product)
+            .filter(
+                Product.id == product_id,
+                Product.is_active == True,  # noqa: E712
+            )
+            .with_for_update()
+            .first()
+        )
+        if not product:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Product id={product_id} not found or inactive.",
+            )
+        if product.stock_quantity < quantity:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Insufficient stock for '{product.name}'. "
+                    f"Available: {product.stock_quantity}, requested: {quantity}."
+                ),
+            )
+        products[product_id] = product
+
+    # Phase 2: create the order, deduct stock, snapshot prices.
     order = Order(
         user_id=current_user.id,
         status=OrderStatus.PENDING,
@@ -103,47 +140,16 @@ def place_order(payload: OrderCreate, current_user: User, db: Session) -> OrderR
     db.flush()
 
     total = Decimal("0.00")
-
-    for line in payload.items:
-        # with_for_update() prevents simultaneous over-selling
-        product = (
-            db.query(Product)
-            .filter(
-                Product.id == line.product_id,
-                Product.is_active == True,  # noqa: E712
-            )
-            .with_for_update()
-            .first()
-        )
-
-        if not product:
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Product id={line.product_id} not found or inactive.",
-            )
-        if product.stock_quantity < line.quantity:
-            product_name = product.name
-            product_stock = product.stock_quantity
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"Insufficient stock for '{product_name}'. "
-                    f"Available: {product_stock}, requested: {line.quantity}."
-                ),
-            )
-
-        product.stock_quantity -= line.quantity
-
-        unit_price = product.price
+    for product_id, quantity in quantities.items():
+        product = products[product_id]
+        product.stock_quantity -= quantity
         db.add(OrderItem(
             order_id=order.id,
-            product_id=line.product_id,
-            quantity=line.quantity,
-            unit_price=unit_price,
+            product_id=product_id,
+            quantity=quantity,
+            unit_price=product.price,
         ))
-        total += unit_price * line.quantity
+        total += product.price * quantity
 
     order.total_amount = total
     db.commit()
@@ -217,6 +223,14 @@ def update_order_status(
                 f"Allowed transitions: {[s.value for s in allowed]}."
             ),
         )
+
+    if payload.status == OrderStatus.CANCELLED:
+        # Cancelling via status update must restore stock, same as DELETE
+        for item in order.items:
+            product = db.query(Product).filter(Product.id == item.product_id).first()
+            if product:
+                product.stock_quantity += item.quantity
+        cache_delete_pattern("products:*")
 
     order.status = payload.status
     db.commit()

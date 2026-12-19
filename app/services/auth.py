@@ -8,6 +8,7 @@ Member responsibility: Member 1 (auth branch)
 """
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from loguru import logger
 
@@ -43,7 +44,14 @@ def register_user(payload: UserCreate, db: Session) -> UserResponse:
         role=UserRole.CUSTOMER,
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email or username already exists.",
+        )
     db.refresh(user)
 
     logger.info("New user registered: id={} email={}", user.id, user.email)

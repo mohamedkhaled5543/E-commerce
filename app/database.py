@@ -1,7 +1,7 @@
 """
 app/database.py
 ─────────────────────────────────────────────────────────────────────────────
-SQLAlchemy async-compatible setup with PostgreSQL.
+SQLAlchemy setup (PostgreSQL in Docker/production, SQLite for local dev).
 Provides:
   - engine        : SQLAlchemy Engine
   - SessionLocal  : session factory (used as a dependency in routes)
@@ -20,13 +20,20 @@ from app.config import settings
 
 
 # ─── Engine ──────────────────────────────────────────────────────────────────
+_is_sqlite = settings.database_url.startswith("sqlite")
+
 engine = create_engine(
     settings.database_url,
-    # Keep a pool of up to 10 connections; overflow allows 20 extra under load
-    pool_size=10,
-    max_overflow=20,
-    # Recycle connections every 30 minutes to avoid stale connection issues
-    pool_recycle=1800,
+    # SQLite (local dev / tests) does not accept pool sizing arguments and
+    # needs check_same_thread disabled for FastAPI's threadpool.
+    connect_args={"check_same_thread": False} if _is_sqlite else {},
+    **({} if _is_sqlite else {
+        # Keep a pool of up to 10 connections; overflow allows 20 extra
+        "pool_size": 10,
+        "max_overflow": 20,
+        # Recycle connections every 30 minutes to avoid stale connections
+        "pool_recycle": 1800,
+    }),
     # Log all SQL statements when DEBUG=True
     echo=settings.debug,
 )

@@ -13,7 +13,7 @@ Member responsibility: Member 4 (testing-dashboard branch)
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import HTMLResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -88,7 +88,7 @@ def get_metrics(_admin: User = Depends(require_admin)):
 
 @router.get("/logs", summary="Recent application logs [Admin]")
 def get_logs(
-    limit: int = 100,
+    limit: int = Query(default=100, ge=1, le=500),
     level: str | None = None,
     _admin: User = Depends(require_admin),
 ):

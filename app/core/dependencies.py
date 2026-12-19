@@ -57,7 +57,12 @@ def get_current_user(
         logger.warning("JWT validation failed: {}", exc)
         raise _UNAUTHORIZED
 
-    user = db.query(User).filter(User.id == int(user_id)).first()
+    try:
+        user_pk = int(user_id)
+    except (TypeError, ValueError):
+        logger.warning("Token 'sub' claim is not a user id: {}", user_id)
+        raise _UNAUTHORIZED
+    user = db.query(User).filter(User.id == user_pk).first()
     if user is None:
         logger.warning("Token references non-existent user id={}", user_id)
         raise _UNAUTHORIZED

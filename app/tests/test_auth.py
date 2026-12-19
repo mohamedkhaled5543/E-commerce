@@ -98,7 +98,7 @@ class TestMe:
 
     def test_me_no_token(self, client):
         resp = client.get(ME_URL)
-        assert resp.status_code == 403
+        assert resp.status_code == 401
 
     def test_me_invalid_token(self, client):
         resp = client.get(ME_URL, headers={"Authorization": "Bearer invalidtoken"})

@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from loguru import logger
 
 from app.config import settings
@@ -67,7 +67,10 @@ app = FastAPI(
 )
 
 # CORS — restrict origins in production
-_cors_origins = ["*"] if settings.debug else ["http://localhost:3000", "http://localhost:5500"]
+_cors_origins = ["*"] if settings.debug else [
+    "http://localhost:3000", "http://localhost:5500",
+    "http://127.0.0.1:5500", "http://localhost:8000", "http://127.0.0.1:8000",
+]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
@@ -141,6 +144,17 @@ app.include_router(cart_router,       prefix=API_PREFIX)
 app.include_router(dashboard_router,  prefix=API_PREFIX)
 
 
+@app.get("/shop", tags=["Root"], include_in_schema=False)
+def shop():
+    """Serve the static storefront (frontend/index.html)."""
+    from pathlib import Path
+
+    page = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
+    if page.exists():
+        return FileResponse(page, media_type="text/html")
+    return JSONResponse(status_code=404, content={"detail": "Storefront not found."})
+
+
 @app.get("/", tags=["Root"])
 def root():
     return {
@@ -148,4 +162,5 @@ def root():
         "version": settings.app_version,
         "docs": "/docs",
         "dashboard": "/api/v1/dashboard/",
+        "shop": "/shop",
     }

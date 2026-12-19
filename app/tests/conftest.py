@@ -59,11 +59,14 @@ def client(db):
 
     app.dependency_overrides[get_db] = override_get_db
 
+    # Patch cache functions where they are USED (imported names), not only
+    # where they are defined, otherwise tests hit a real Redis connection.
     with patch("app.main.lifespan", test_lifespan), \
-         patch("app.services.cache.cache_get", return_value=None), \
-         patch("app.services.cache.cache_set", return_value=True), \
-         patch("app.services.cache.cache_delete", return_value=True), \
-         patch("app.services.cache.cache_delete_pattern", return_value=0):
+         patch("app.services.product.cache_get", return_value=None), \
+         patch("app.services.product.cache_set", return_value=True), \
+         patch("app.services.product.cache_delete", return_value=True), \
+         patch("app.services.product.cache_delete_pattern", return_value=0), \
+         patch("app.services.order.cache_delete_pattern", return_value=0):
         with TestClient(app, raise_server_exceptions=True) as c:
             yield c
 

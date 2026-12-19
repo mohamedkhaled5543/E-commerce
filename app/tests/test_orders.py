@@ -72,7 +72,7 @@ class TestPlaceOrder:
         resp = client.post(ORDERS_URL, json={
             "items": [{"product_id": product["id"], "quantity": 1}]
         })
-        assert resp.status_code == 403
+        assert resp.status_code == 401
 
     def test_place_order_zero_quantity(self, client, customer_headers, admin_headers):
         product = create_product(client, admin_headers)
@@ -98,12 +98,7 @@ class TestGetOrders:
     def test_customer_cannot_get_other_order(self, client, admin_headers, customer_headers):
         # Admin places an order
         product = create_product(client, admin_headers)
-        admin_resp = client.post("/api/v1/auth/login", json={
-            "email": "admin@ecommerce.com",
-            "password": "Admin@123456",
-        })
-        admin_order_headers = {"Authorization": f"Bearer {admin_resp.json().get('access_token', '')}"}
-        order = place_order(client, admin_order_headers, product["id"]).json()
+        order = place_order(client, admin_headers, product["id"]).json()
 
         # Customer tries to read it
         resp = client.get(f"{ORDERS_URL}/{order['id']}", headers=customer_headers)

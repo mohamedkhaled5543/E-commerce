@@ -11,6 +11,7 @@ Member responsibility: Member 3 (orders-cart branch)
 """
 
 import json
+import time
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from loguru import logger
@@ -20,6 +21,12 @@ from app.services.cache import get_redis_client
 
 
 CART_TTL = 60 * 60 * 24  # 24 hours
+
+# In-memory fallback used only when Redis is unreachable (local dev without
+# Docker). Without it, cart writes would silently vanish: add would return
+# the item, then GET /cart would come back empty. Single-process only —
+# production should run Redis (docker-compose provides it).
+_FALLBACK_CARTS: dict[int, tuple[float, dict]] = {}
 
 
 def _cart_key(user_id: int) -> str:
@@ -33,7 +40,11 @@ def _load_cart(user_id: int) -> dict:
         raw = client.get(_cart_key(user_id))
         return json.loads(raw) if raw else {}
     except Exception:
-        return {}
+        expires_at, cart = _FALLBACK_CARTS.get(user_id, (0.0, {}))
+        if expires_at < time.time():
+            _FALLBACK_CARTS.pop(user_id, None)
+            return {}
+        return dict(cart)
 
 
 def _save_cart(user_id: int, cart: dict) -> None:
@@ -42,7 +53,10 @@ def _save_cart(user_id: int, cart: dict) -> None:
         client = get_redis_client()
         client.setex(_cart_key(user_id), CART_TTL, json.dumps(cart))
     except Exception as exc:
-        logger.warning("Failed to save cart for user {}: {}", user_id, exc)
+        logger.warning(
+            "Redis unavailable, cart for user {} kept in memory: {}", user_id, exc
+        )
+        _FALLBACK_CARTS[user_id] = (time.time() + CART_TTL, dict(cart))
 
 
 def _build_response(user_id: int, cart: dict, db: Session) -> dict:
@@ -117,6 +131,7 @@ def remove_from_cart(user_id: int, product_id: int, db: Session) -> dict:
 
 def clear_cart(user_id: int) -> None:
     """Empty the cart completely (called after order is placed)."""
+    _FALLBACK_CARTS.pop(user_id, None)
     try:
         client = get_redis_client()
         client.delete(_cart_key(user_id))

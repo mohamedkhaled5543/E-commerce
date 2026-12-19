@@ -10,3 +10,8 @@ build/
 logs/
 *.log
 .DS_Store
+*.db
+*.sqlite3
+.pytest_cache/
+.coverage
+htmlcov/

@@ -1,54 +1,74 @@
-﻿"""
+"""
 app/config.py
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-Centralised application settings loaded from environment variables / .env file.
+─────────────────────────────────────────────────────────────────────────────
+Centralised application settings loaded from environment variables / .env.
 Using pydantic-settings ensures every value is type-validated at startup.
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+Defaults are for LOCAL DEVELOPMENT ONLY (SQLite + dev secret) so the app
+runs out of the box with `uvicorn app.main:app`. Docker Compose and any real
+deployment must set DATABASE_URL, SECRET_KEY and FIRST_ADMIN_PASSWORD via
+the environment — see .env.example.
+─────────────────────────────────────────────────────────────────────────────
 Member responsibility: Member 1 (auth branch)
 """
 
+import warnings
 from functools import lru_cache
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_DEV_SECRET = "dev-only-secret-change-me-in-production"
 
 
 class Settings(BaseSettings):
-    # â”€â”€ Application â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Application ──────────────────────────────────────────────────────────
     app_name: str = "E-Commerce API"
     app_version: str = "1.0.0"
     debug: bool = False
 
-    # â”€â”€ Database â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    database_url: str = "postgresql://postgres:password@localhost:5432/ecommerce_db"
+    # ── Database ─────────────────────────────────────────────────────────────
+    # Local dev default: SQLite file. Docker/production: PostgreSQL URL.
+    database_url: str = "sqlite:///./ecommerce.db"
 
-    # â”€â”€ Redis â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Redis ────────────────────────────────────────────────────────────────
     redis_url: str = "redis://localhost:6379/0"
-    cache_expire_seconds: int = 300          # 5-minute default TTL
+    cache_expire_seconds: int = 300  # 5-minute default TTL
 
-    # â”€â”€ JWT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    secret_key: str = "change-this-secret-in-production"
+    # ── JWT ──────────────────────────────────────────────────────────────────
+    # DEV DEFAULT ONLY — set SECRET_KEY in the environment for any real use.
+    # Generate one with: openssl rand -hex 32
+    secret_key: str = _DEV_SECRET
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
 
-    # â”€â”€ First Admin (seed on startup) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── First Admin (seeded on startup) ──────────────────────────────────────
     first_admin_email: str = "admin@ecommerce.com"
-    first_admin_password: str = "Admin@123456"
+    first_admin_password: str = "Admin@123"  # dev default, override in env
     first_admin_username: str = "admin"
 
-    # pydantic-settings v2: read from .env file automatically
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        case_sensitive=False, extra="ignore",
+        case_sensitive=False,
+        extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def _warn_on_dev_defaults(self) -> "Settings":
+        if not self.debug and self.secret_key == _DEV_SECRET:
+            warnings.warn(
+                "SECRET_KEY is using the built-in development default. "
+                "Set a long random SECRET_KEY in the environment before "
+                "deploying anywhere real.",
+                stacklevel=2,
+            )
+        return self
 
 
 @lru_cache()
 def get_settings() -> Settings:
-    """
-    Return a cached Settings instance.
-    Using lru_cache means the .env file is read only once per process,
-    which is efficient for production use.
-    """
+    """Return a cached Settings instance (the .env file is read once)."""
     return Settings()
 
 

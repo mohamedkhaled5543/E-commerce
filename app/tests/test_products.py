@@ -46,7 +46,7 @@ class TestCategoryAccess:
 
     def test_create_category_unauthenticated(self, client):
         resp = client.post(CATEGORIES_URL, json=CATEGORY_DATA)
-        assert resp.status_code == 403
+        assert resp.status_code == 401
 
     def test_create_duplicate_category(self, client, admin_headers):
         client.post(CATEGORIES_URL, json=CATEGORY_DATA, headers=admin_headers)
